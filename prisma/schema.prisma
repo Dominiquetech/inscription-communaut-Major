@@ -1,0 +1,175 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+// ============================
+// ENUMS
+// ============================
+
+enum StatutInscription {
+  BROUILLON
+  EN_ATTENTE_PAIEMENT
+  EN_ATTENTE_VALIDATION
+  VALIDE
+  REFUSE
+  ANNULE
+}
+
+enum StatutPaiement {
+  DECLARE
+  EN_ATTENTE_VALIDATION
+  VALIDE
+  REFUSE
+}
+
+enum OperateurMobileMoney {
+  ORANGE_MONEY
+  MTN_MONEY
+  MOOV_MONEY
+  WAVE
+}
+
+enum RoleAdmin {
+  SUPER_ADMIN
+  OPERATEUR
+}
+
+enum Sexe {
+  M
+  F
+}
+
+// ============================
+// MODELES
+// ============================
+
+model Campagne {
+  id            String   @id @default(cuid())
+  nom           String // Ex: "Terminale 2026"
+  anneeScolaire String   @unique // Ex: "2026"
+  active        Boolean  @default(true)
+  dateDebut     DateTime
+  dateFin       DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  // Compteur atomique pour générer les numéros MDP-2026-000001, 000002...
+  dernierNumero Int @default(0)
+
+  eleves Eleve[]
+
+  @@map("campagnes")
+}
+
+model Eleve {
+  id        String @id @default(cuid())
+  numeroMdp String @unique // Ex: MDP-2026-000001
+
+  // Identité
+  matricule      String
+  nom            String
+  prenoms        String
+  dateNaissance  DateTime
+  sexe           Sexe
+
+  // Scolarité
+  etablissement String
+  ville         String
+  serie         String
+
+  // Contact
+  pays      String
+  telephone String
+  email     String?
+
+  // Tuteur
+  tuteurNom       String
+  tuteurTelephone String
+
+  statut StatutInscription @default(BROUILLON)
+
+  campagneId String
+  campagne   Campagne @relation(fields: [campagneId], references: [id])
+
+  paiements Paiement[]
+  audits    JournalAudit[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  // Un même matricule ne peut s'inscrire qu'une fois par campagne
+  @@unique([matricule, campagneId])
+  @@index([statut])
+  @@index([numeroMdp])
+  @@map("eleves")
+}
+
+model Paiement {
+  id        String @id @default(cuid())
+  eleveId   String
+  eleve     Eleve  @relation(fields: [eleveId], references: [id])
+
+  operateur         OperateurMobileMoney
+  montant           Decimal              @db.Decimal(10, 2)
+  referenceDeclaree String // Référence/n° de transaction que l'élève dit avoir utilisé
+  numeroEnvoyeur    String // Numéro Mobile Money depuis lequel le paiement a été envoyé
+  preuveUrl         String? // Capture d'écran optionnelle
+
+  statut StatutPaiement @default(DECLARE)
+
+  validePar   String? // ID de l'administrateur/opérateur qui a validé
+  dateValidation DateTime?
+  commentaire    String? // Ex: raison du refus
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([statut])
+  @@index([eleveId])
+  @@map("paiements")
+}
+
+model Administrateur {
+  id           String    @id @default(cuid())
+  nom          String
+  email        String    @unique
+  motDePasse   String // Hashé (bcrypt)
+  role         RoleAdmin @default(OPERATEUR)
+  actif        Boolean   @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  audits JournalAudit[]
+
+  @@map("administrateurs")
+}
+
+model JournalAudit {
+  id     String  @id @default(cuid())
+  action String // Ex: "VALIDATION_PAIEMENT", "REFUS_INSCRIPTION"
+  details String? @db.Text
+
+  adminId String?
+  admin   Administrateur? @relation(fields: [adminId], references: [id])
+
+  eleveId String?
+  eleve   Eleve? @relation(fields: [eleveId], references: [id])
+
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@map("journal_audit")
+}
+
+model Statistique {
+  id              String   @id @default(cuid())
+  compteurVisites Int      @default(0)
+  updatedAt       DateTime @updatedAt
+
+  @@map("statistiques")
+}
